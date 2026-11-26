@@ -138,15 +138,18 @@ $vwap   →  vwap
 $volume →  volume
 ```
 
-### 5.6  中缀算子 `^` 与 `||`
+### 5.6  幂与逻辑算子
 
-论文把 `^`（幂）和 `||`（逻辑或）列为标准算子。Assay Parser 支持它们：
+Assay 支持 `^`、前缀逻辑非 `!`、逻辑与 `&&` 和逻辑或 `||`。比较表达式先于 `&&` 求值，`&&` 又先于 `||`。对完整比较取反时使用括号。
 
 ```python
 (high * low)^0.5      →  pow(mul(high, low), 0.5)     # ^ 是普通幂，可负数底数→NaN
 rank(x)^rank(y)       →  pow(cs_rank(x), cs_rank(y))  # 指数可以是表达式（矩阵）
-(a < b) || (a == b)   →  or(lt(a,b), eq(a,b))         # 逻辑或，NaN 视为 false
+(a < b) || (a == b)   →  or(lt(a,b), eq(a,b))
+a < b && !(c == d)   →  and(lt(a,b), not(eq(c,d)))
 ```
+
+`&&` 和 `||` 仅在两个输入都缺测时返回缺测，单侧缺测按假值处理。`!` 保留输入的缺测值。
 
 注意 `^`（普通幂 `pow`）与 `SignedPower`（保号幂 `signed_power = sign(x)*abs(x)^a`）不同，见 5.2。
 

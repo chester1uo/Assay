@@ -54,6 +54,12 @@ def test_comparison_and_logical_function_forms_parse():
         assert parse(e).struct_hash()
 
 
+def test_infix_and_matches_advertised_schema_and_logical_precedence():
+    expression = "where(bid_size > 10 && !(ask_size != 20) || book_valid, 1, 0)"
+    canonical = "where(Or(And(Gt(bid_size,10),Not(Ne(ask_size,20))),book_valid),1,0)"
+    assert parse(expression).struct_hash() == parse(canonical).struct_hash()
+
+
 # -- new rolling operators: numeric correctness ------------------------------
 def _last(fn, *a):
     return float(fn(*a)[-1, 0])

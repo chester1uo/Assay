@@ -323,6 +323,31 @@
       "level": 2
      },
      {
+      "id": "intraday-replay",
+      "text": "Intraday replay",
+      "level": 2
+     },
+     {
+      "id": "market-by-order-replay",
+      "text": "Market-by-order replay",
+      "level": 3
+     },
+     {
+      "id": "passive-orders-and-trading-status",
+      "text": "Passive orders and trading status",
+      "level": 3
+     },
+     {
+      "id": "multi-session-qqq-spy-research",
+      "text": "Multi-session QQQ/SPY research",
+      "level": 2
+     },
+     {
+      "id": "agent-driven-intraday-execution",
+      "text": "Agent-driven intraday execution",
+      "level": 2
+     },
+     {
       "id": "servers",
       "text": "Servers",
       "level": 2
@@ -350,6 +375,31 @@
       "level": 2
      },
      {
+      "id": "日内回放",
+      "text": "日内回放",
+      "level": 2
+     },
+     {
+      "id": "逐委托数据回放",
+      "text": "逐委托数据回放",
+      "level": 3
+     },
+     {
+      "id": "被动挂单和停复牌",
+      "text": "被动挂单和停复牌",
+      "level": 3
+     },
+     {
+      "id": "qqq-和-spy-多日研究",
+      "text": "QQQ 和 SPY 多日研究",
+      "level": 2
+     },
+     {
+      "id": "agent-驱动的日内执行",
+      "text": "Agent 驱动的日内执行",
+      "level": 2
+     },
+     {
       "id": "服务器",
       "text": "服务器",
       "level": 2
@@ -361,7 +411,7 @@
      }
     ]
    },
-   "updated": "2026-11-10"
+   "updated": "2026-11-26"
   },
   "guide/deployment": {
    "group": "start",
@@ -3514,8 +3564,8 @@
       "level": 3
      },
      {
-      "id": "5-6-中缀算子-与",
-      "text": "5.6  中缀算子 ^ 与 ||",
+      "id": "5-6-幂与逻辑算子",
+      "text": "5.6  幂与逻辑算子",
       "level": 3
      },
      {
@@ -3616,8 +3666,8 @@
       "level": 3
      },
      {
-      "id": "5-6-中缀算子-与",
-      "text": "5.6  中缀算子 ^ 与 ||",
+      "id": "5-6-幂与逻辑算子",
+      "text": "5.6  幂与逻辑算子",
       "level": 3
      },
      {
@@ -3662,7 +3712,7 @@
      }
     ]
    },
-   "updated": "2026-07-04"
+   "updated": "2026-11-26"
   },
   "design/webui": {
    "group": "design",

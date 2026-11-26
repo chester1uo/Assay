@@ -43,8 +43,11 @@ mcp = [
 data = [
     "boto3>=1.34",
 ]
+intraday = [
+    "databento",
+]
 all = [
-    "assay[perf,api,mcp,data]",
+    "assay[perf,api,mcp,data,intraday]",
 ]
 
 [project.scripts]
@@ -56,6 +59,7 @@ assay-audit = "assay.audit:main"
 where = ["src"]
 
 [tool.setuptools.package-data]
+"assay.data" = ["_xnas_book.cpp"]
 "assay.data.universe" = ["data/*.yaml"]
 "assay.api" = ["static/*", "static/**/*"]
 

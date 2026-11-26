@@ -149,7 +149,9 @@ _TOKEN_RE = re.compile(
     | (?P<IDENT>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)
     | (?P<STRING>'[^']*'|\"[^\"]*\")
     | (?P<OR>\|\|)
+    | (?P<AND>&&)
     | (?P<CMP><=|>=|==|!=|<|>)
+    | (?P<NOT>!)
     | (?P<CARET>\^)
     | (?P<OP>[+\-*/])
     | (?P<LPAREN>\()
@@ -270,10 +272,16 @@ class _Parser:
             self.depth -= 1
 
     def _logical_or(self):
-        left = self._comparison()
+        left = self._logical_and()
         while self._accept("OR"):
-            right = self._comparison()
+            right = self._logical_and()
             left = OpNode("or", (left, right))
+        return left
+
+    def _logical_and(self):
+        left = self._comparison()
+        while self._accept("AND"):
+            left = OpNode("and", (left, self._comparison()))
         return left
 
     def _comparison(self):
@@ -301,17 +309,23 @@ class _Parser:
         return left
 
     def _unary(self):
-        tok = self._peek()
-        if tok is not None and tok.kind == "OP" and tok.value == "-":
-            self._next()
-            operand = self._unary()
-            if isinstance(operand, LitNode) and isinstance(operand.value, (int, float)):
-                return LitNode(-operand.value)  # fold -literal so windows/params stay literal
-            return OpNode("neg", (operand,))
-        if tok is not None and tok.kind == "OP" and tok.value == "+":
-            self._next()
-            return self._unary()
-        return self._power()
+        prefixes = []
+        while (tok := self._peek()) is not None and (
+                tok.kind == "NOT" or tok.kind == "OP" and tok.value in "+-"):
+            prefixes.append(self._next().value)
+            if self.depth + len(prefixes) > self._MAX_DEPTH:
+                raise ParseError(f"expression nesting exceeds {self._MAX_DEPTH} levels",
+                                 code="EXPRESSION_TOO_DEEP", span=None)
+        operand = self._power()
+        for prefix in reversed(prefixes):
+            if prefix == "!":
+                operand = OpNode("not", (operand,))
+            elif prefix == "-":
+                if isinstance(operand, LitNode) and isinstance(operand.value, (int, float)):
+                    operand = LitNode(-operand.value)  # keep negative numeric parameters literal
+                else:
+                    operand = OpNode("neg", (operand,))
+        return operand
 
     def _power(self):
         base = self._primary()

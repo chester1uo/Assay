@@ -49,6 +49,16 @@ class LocalFlatFiles:
     def day_agg_path(self, date: dt.date) -> Path:
         return self.root / f"{date:%Y}" / f"{date:%m}" / f"{date:%Y-%m-%d}.parquet"
 
+    def minute_agg_path(self, date: dt.date) -> Path:
+        return self.config.minute_aggs_dir / f"{date:%Y}" / f"{date:%m}" / f"{date:%Y-%m-%d}.parquet"
+
+    def read_minute_agg(self, date: dt.date, symbol: str) -> pl.DataFrame:
+        """Read one symbol from the local minute partition, with predicate pushdown."""
+        return (pl.scan_parquet(self.minute_agg_path(date))
+                .filter(pl.col("ticker") == symbol)
+                .select("window_start", "open", "high", "low", "close", "volume", "transactions")
+                .collect())
+
     def _rel_key(self, path: Path) -> str:
         """Path relative to the source root, for stable provenance ids."""
         try:

@@ -69,6 +69,7 @@ class FactorResult:
     values: np.ndarray  # (T, N) float64
     dates: list
     symbols: list[str]
+    date_dtype: pl.DataType = pl.Date
 
     @property
     def shape(self) -> tuple[int, int]:
@@ -80,11 +81,14 @@ class FactorResult:
     def to_frame(self) -> pl.DataFrame:
         """Return the factor as a long ``(date, symbol, factor)`` DataFrame.
 
-        The ``date`` column is a proper ``pl.Date`` (so the frame can be sorted,
-        joined and pivoted), not a numpy ``object`` column.
+        The ``date`` column retains the input date or timestamp type.
         """
         t, n = self.values.shape
-        dates = pl.Series("date", [d for d in self.dates for _ in range(n)]).cast(pl.Date)
+        if isinstance(self.date_dtype, pl.Datetime):
+            times = np.asarray(self.dates, dtype=f"datetime64[{self.date_dtype.time_unit}]")
+            dates = pl.Series("date", np.repeat(times, n)).cast(self.date_dtype)
+        else:
+            dates = pl.Series("date", [d for d in self.dates for _ in range(n)]).cast(pl.Date)
         return pl.DataFrame(
             {
                 "date": dates,
@@ -109,6 +113,7 @@ class FactorEngine:
                 raise ValueError(f"panel is missing the required {required!r} column")
 
         d_all = panel["date"].to_numpy()
+        self._date_dtype = panel.schema["date"]
         s_all = panel["symbol"].to_numpy()
         self.dates = np.unique(d_all)  # sorted ascending (time axis)
         self.symbols = np.unique(s_all)  # sorted (cross-section axis)
@@ -136,6 +141,7 @@ class FactorEngine:
         ``symbols`` must be sorted (the engine's cross-section axis order)."""
         self = cls.__new__(cls)
         self.dates = np.asarray(dates).astype("datetime64[D]")
+        self._date_dtype = pl.Date
         self.symbols = np.asarray(symbols)
         if not len(self.dates) or not len(self.symbols):
             raise ValueError("cannot build a FactorEngine on an empty panel")
@@ -217,6 +223,11 @@ class FactorEngine:
         return groups
 
     # -- evaluation -----------------------------------------------------------
+    def _context(self, matrices):
+        # numpy's tolist converts nanosecond timestamps to integer epochs.
+        dates = list(self.dates) if isinstance(self._date_dtype, pl.Datetime) else self.dates.tolist()
+        return EvalContext(dates, self.symbols.tolist(), matrices, self._groups)
+
     def evaluate(self, expr) -> FactorResult:
         """Parse (if needed) and evaluate ``expr`` into a :class:`FactorResult`."""
         node = parse(expr) if isinstance(expr, str) else expr
@@ -232,14 +243,14 @@ class FactorEngine:
             raise ValueError(f"expression uses unregistered operators: {sorted(unknown_ops)}")
 
         matrices = {f: self._matrix(f) for f in iter_fields(node)}
-        ctx = EvalContext(self.dates.tolist(), self.symbols.tolist(), matrices, self._groups)
+        ctx = self._context(matrices)
 
         cache = getattr(self, 'value_cache', None)
         values = cache.evaluate(self, node, ctx) if cache is not None else self._eval(node, ctx)
         if np.isscalar(values) or np.ndim(values) == 0:  # a constant factor
             values = np.full(self._shape, float(values), dtype=np.float64)
         values = self._members_only(np.asarray(values, dtype=np.float64))
-        return FactorResult(expr_str, values, ctx.dates, ctx.symbols)
+        return FactorResult(expr_str, values, ctx.dates, ctx.symbols, self._date_dtype)
 
     def _eval(self, node, ctx: EvalContext):
         if isinstance(node, FieldNode):
@@ -382,7 +393,7 @@ class FactorEngine:
             fields |= iter_fields(nd)
             hash_tree(nd, hashes)
         matrices = {f: self._matrix(f) for f in fields}
-        ctx = EvalContext(self.dates.tolist(), self.symbols.tolist(), matrices, self._groups)
+        ctx = self._context(matrices)
 
         memo: dict[str, np.ndarray] = {}
         refs = None
@@ -406,7 +417,7 @@ class FactorEngine:
                 values = np.full(self._shape, float(values), dtype=np.float64)
             values = np.asarray(values, dtype=np.float64)
             yield FactorResult(expr_str, self._members_only(values) if mask_output else values,
-                               ctx.dates, ctx.symbols)
+                               ctx.dates, ctx.symbols, self._date_dtype)
             del values
 
     @staticmethod

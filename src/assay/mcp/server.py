@@ -82,6 +82,8 @@ def _operator_docs() -> str:
     by_cat: dict[str, list[str]] = {}
     for name, spec in schema.items():
         cat = spec.get("category") or "other"
+        if cat == "microstructure":
+            continue  # the daily MCP evaluation panel has no order-book fields
         sig = spec.get("signature", name)
         rng = spec.get("output_range")
         errs = spec.get("common_errors") or []

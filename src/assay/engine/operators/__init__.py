@@ -12,6 +12,7 @@ Kernels live in one module per category:
 * :mod:`~assay.engine.operators.cross_sectional` — ``cs_*`` (per-date, axis 1)
 * :mod:`~assay.engine.operators.math_ops`        — element-wise math
 * :mod:`~assay.engine.operators.arithmetic`      — ``+ - * /``, comparisons, ``||``
+* :mod:`~assay.engine.operators.microstructure` — order-book snapshot features
 
 The registry itself (``OpSpec``, :func:`register`, :func:`op`, :func:`get`, ...)
 lives in :mod:`~assay.engine.operators.registry`.
@@ -71,6 +72,7 @@ from assay.engine.operators import (  # noqa: F401  (import side effect: registr
     arithmetic,
     cross_sectional,
     math_ops,
+    microstructure,
     time_series,
 )
 
@@ -78,6 +80,7 @@ from assay.engine.operators import (  # noqa: F401  (import side effect: registr
 from assay.engine.operators.arithmetic import *  # noqa: F401,F403
 from assay.engine.operators.cross_sectional import *  # noqa: F401,F403
 from assay.engine.operators.math_ops import *  # noqa: F401,F403
+from assay.engine.operators.microstructure import *  # noqa: F401,F403
 from assay.engine.operators.time_series import *  # noqa: F401,F403
 
 # Machine-readable schema of the built-in operators (engineering-docs 4.2).
@@ -97,5 +100,6 @@ __all__ = [
     *time_series.__all__,
     *cross_sectional.__all__,
     *math_ops.__all__,
+    *microstructure.__all__,
     *arithmetic.__all__,
 ]

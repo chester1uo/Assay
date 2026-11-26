@@ -34,6 +34,7 @@ Assay 是面向 Agent 的因子研究框架，提供行情处理、因子评估�
 | [全栈架构](design/architecture.md) | 建立在同一共享引擎之上的四个界面(SDK · REST · WebUI · MCP) |
 | [WebUI 设计](design/webui.md) | (目标为 React 的)web 应用的屏幕级设计 |
 | [组合回测](design/portfolio-backtest.md) | 带 A 股约束的因子驱动组合模拟 |
+| [日内高频研究](design/intraday-microstructure.md) | 盘口和委托事件、按时长计算的算子、日内执行与评估 |
 | [算子兼容性](design/operator-compatibility.md) | qlib ↔ Assay ↔ Alpha-101 算子映射 |
 
 ## 报告 — `reports/`

@@ -1,0 +1,28 @@
+[Unit]
+Description=Assay QQQ/SPY intraday replay MCP
+After=network-online.target
+Wants=network-online.target
+RequiresMountsFor=/data/databento/mbo /data/databento/equity/XNAS.ITCH/bbo-1s
+
+[Service]
+User=assay
+Group=assay
+WorkingDirectory=/opt/assay/intraday/current
+EnvironmentFile=/etc/assay/intraday.env
+Environment=PYTHONPATH=/opt/assay/intraday/current/src
+Environment=POLARS_MAX_THREADS=4 NUMBA_NUM_THREADS=4 OPENBLAS_NUM_THREADS=1
+ExecStart=/opt/assay/intraday/current/.venv/bin/python -m uvicorn assay.mcp.intraday_http:create_app --factory --host 127.0.0.1 --port 19422 --workers 1 --no-access-log --forwarded-allow-ips=127.0.0.1,::1 --timeout-graceful-shutdown 120
+Restart=on-failure
+RestartSec=5
+TimeoutStopSec=150
+StateDirectory=assay-intraday
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+MemoryMax=8G
+
+[Install]
+WantedBy=multi-user.target

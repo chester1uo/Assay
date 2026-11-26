@@ -448,6 +448,109 @@ def cmd_portfolio(args, config: AssayConfig | None) -> None:
         print(f"\nwrote full report -> {args.output}")
 
 
+def cmd_intraday(args, config: AssayConfig | None) -> None:
+    import json
+
+    from assay.config import MassiveConfig
+    from assay.data.intraday import book_session, minute_session, read_book
+    from assay.intraday import IntradayConfig, replay_intraday
+
+    config = IntradayConfig(initial_cash=args.initial_cash, max_shares=args.max_shares,
+                            cost_bps=args.cost_bps, latency_ms=args.latency_ms,
+                            flatten_seconds=args.flatten_seconds,
+                            drawdown_limit_bps=args.drawdown_limit_bps)
+    symbol = args.symbol.upper()
+    if args.mode == "mbo":
+        from assay.intraday_mbo import MboConfig, prepare_mbo_session, replay_mbo_session
+
+        if args.mbo is None:
+            raise SystemExit("--mode mbo requires --mbo")
+        market = MboConfig(grid_ms=args.grid_ms, window_ms=args.window_ms, horizon_ms=args.horizon_ms,
+                           depth=args.depth, feed_latency_ms=args.feed_latency_ms,
+                           receipt_latency_ms=args.receipt_latency_ms, max_book_age_ms=args.quote_age_ms,
+                           max_notional=args.max_notional)
+        session = prepare_mbo_session(args.mbo, args.date, symbol, config=config, market=market,
+                                      reference=args.book, status_path=args.status)
+        if args.execution == "passive":
+            from assay.intraday_passive import PassiveConfig, replay_passive_session
+
+            maker = PassiveConfig(ttl_ms=args.maker_ttl_ms, cancel_latency_ms=args.cancel_latency_ms)
+            results = replay_passive_session(session, args.expressions, maker=maker, include_trace=args.trace)
+        else:
+            results = replay_mbo_session(session, args.expressions, include_trace=args.trace)
+        if args.features_output:
+            session.features.write_parquet(args.features_output)
+        if args.labels_output:
+            session.labels.write_parquet(args.labels_output)
+        if args.trades_output:
+            session.trades.write_parquet(args.trades_output)
+        print(json.dumps({"source": session.quality, "results": results}, allow_nan=False))
+        return
+    if args.mbo or args.status or args.execution == "passive" or args.features_output or args.labels_output or args.trades_output:
+        raise SystemExit("MBO inputs, passive execution and exports require --mode mbo")
+    if args.mode == "book" and args.book is None:
+        raise SystemExit("--mode book requires --book")
+    book = read_book(args.book, symbol) if args.book else None
+    if args.mode == "book":
+        session = book_session(book, args.date, symbol)
+        source = {"book": args.book}
+    else:
+        local = LocalFlatFiles(MassiveConfig.from_env())
+        bars = local.read_minute_agg(args.date, symbol)
+        session = minute_session(bars, args.date, symbol, book=book, quote_age_ms=args.quote_age_ms)
+        source = {"bars": str(local.minute_agg_path(args.date))}
+        if args.book:
+            source.update(book=args.book, quote_age_ms=args.quote_age_ms)
+
+    reports = replay_intraday(session, args.expressions, config=config, include_trace=args.trace)
+    print(json.dumps({"source": source, "results": reports}, allow_nan=False))
+
+
+def cmd_intraday_execute(args, config: AssayConfig | None) -> None:
+    import json
+    import sys
+    from pathlib import Path
+
+    from assay.intraday_execution import ExecutionConfig, ExecutionRuntime
+
+    settings = ExecutionConfig(**json.loads(Path(args.settings).read_text(encoding="utf-8")))
+    if not 1 <= args.batch_size <= 1000 or (settings.mode == "bridge" and args.batch_size != 1):
+        raise SystemExit("batch size must be 1–1000 for paper and 1 for bridge")
+    with ExecutionRuntime(args.journal, settings) as runtime:
+        batch = []
+        for line in sys.stdin:
+            if not line.strip():
+                continue
+            if settings.mode == "bridge":
+                event = None
+                try:
+                    event = json.loads(line)
+                    if not isinstance(event, dict):
+                        raise ValueError("execution event must be an object")
+                    reply = runtime.apply(event)
+                except (KeyError, TypeError, ValueError) as exc:
+                    event_id = event.get("id") if isinstance(event, dict) else None
+                    reply = dict(id=event_id if isinstance(event_id, str) else None, error=str(exc), commands=[])
+                print(json.dumps(reply, allow_nan=False), flush=True)
+                continue
+            batch.append(json.loads(line))
+            if len(batch) == args.batch_size:
+                for reply in runtime.apply_batch(batch):
+                    print(json.dumps(reply, allow_nan=False), flush=True)
+                batch.clear()
+        if batch:
+            for reply in runtime.apply_batch(batch):
+                print(json.dumps(reply, allow_nan=False), flush=True)
+
+
+def cmd_pair_research(args, config: AssayConfig | None) -> None:
+    import json
+
+    from assay.intraday_pair import run_pair_research
+
+    print(json.dumps(run_pair_research(args.manifest, args.plan, args.output), allow_nan=False))
+
+
 def cmd_report(args, config: AssayConfig | None) -> None:
     """Fetch a saved factor by id from the library and pretty-print its report."""
     import assay
@@ -762,6 +865,50 @@ def build_parser() -> argparse.ArgumentParser:
                     help="execution price benchmark (default = preset)")
     sp.add_argument("--output", default=None, help="write the full report to a .json file")
     sp.set_defaults(func=cmd_portfolio, needs_config=False)
+
+    sp = sub.add_parser("intraday", help="replay intraday target expressions over one US session")
+    sp.add_argument("expressions", nargs="+", help="target-position expressions (signed fractions of max shares)")
+    sp.add_argument("--date", type=_date, required=True, help="US regular-session date (YYYY-MM-DD)")
+    sp.add_argument("--symbol", required=True)
+    sp.add_argument("--mode", choices=["minute", "book", "mbo"], default="minute")
+    sp.add_argument("--book", help="book input, or a same-venue BBO-1s DBN reference in MBO mode")
+    sp.add_argument("--mbo", help="local single-symbol XNAS.ITCH MBO DBN file")
+    sp.add_argument("--execution", choices=["active", "passive"], default="active", help="MBO execution model")
+    sp.add_argument("--status", help="same-symbol XNAS status DBN or a receive-time status Parquet")
+    sp.add_argument("--maker-ttl-ms", type=int, default=2000, help="resting lifetime before cancel is sent")
+    sp.add_argument("--cancel-latency-ms", type=int, default=100, help="delay from cancel send to arrival")
+
+    sp.add_argument("--quote-age-ms", type=int, default=2000, help="quote freshness in minute and MBO modes")
+    sp.add_argument("--grid-ms", type=int, default=1000, help="decision grid in MBO mode")
+    sp.add_argument("--window-ms", type=int, default=5000, help="event feature window in MBO mode")
+    sp.add_argument("--horizon-ms", type=int, default=5000, help="label and markout horizon in MBO mode")
+    sp.add_argument("--depth", type=int, default=5, help="number of displayed levels per side in MBO mode")
+    sp.add_argument("--max-notional", type=float, help="MBO absolute position cap in dollars, defaults to initial cash")
+    sp.add_argument("--feed-latency-ms", type=int, default=0, help="capture-to-strategy delay in MBO mode")
+    sp.add_argument("--receipt-latency-ms", type=int, default=0, help="execution-to-strategy delay in MBO mode")
+    sp.add_argument("--features-output", help="write MBO factors as Parquet")
+    sp.add_argument("--labels-output", help="write MBO future labels as a separate Parquet file")
+    sp.add_argument("--trades-output", help="write reconstructed XNAS trade prints as Parquet")
+    sp.add_argument("--initial-cash", type=float, default=10_000)
+    sp.add_argument("--max-shares", type=float, default=1)
+    sp.add_argument("--cost-bps", type=float, default=0)
+    sp.add_argument("--latency-ms", type=int, default=0, help="decision-to-arrival delay in MBO mode, or the fill latency floor in book mode")
+    sp.add_argument("--flatten-seconds", type=int, default=60, help="start flattening this many seconds before close")
+    sp.add_argument("--drawdown-limit-bps", type=float, default=None)
+    sp.add_argument("--trace", action="store_true", help="include per-observation signals, equity and positions")
+    sp.set_defaults(func=cmd_intraday, needs_config=False)
+
+    sp = sub.add_parser("intraday-execute", help="execute agent-provided QQQ/SPY targets over a JSONL event stream")
+    sp.add_argument("--settings", required=True, help="execution settings JSON")
+    sp.add_argument("--journal", required=True, help="single-session SQLite order and execution journal")
+    sp.add_argument("--batch-size", type=int, default=1, help="events per paper-mode transaction")
+    sp.set_defaults(func=cmd_intraday_execute, needs_config=False)
+
+    sp = sub.add_parser("pair-research", help="run a frozen chronological QQQ/SPY MBO study")
+    sp.add_argument("--manifest", required=True, help="paired XNAS MBO and BBO-1s input manifest")
+    sp.add_argument("--plan", required=True, help="JSON date partitions, candidate expressions, and execution settings")
+    sp.add_argument("--output", required=True, help="directory for the frozen plan, daily results, and summary")
+    sp.set_defaults(func=cmd_pair_research, needs_config=False)
 
     sp = sub.add_parser("report", help="fetch a saved factor by id and pretty-print it")
     sp.add_argument("factor_id", help="library factor id (sha256[:16] of canonical expr)")
